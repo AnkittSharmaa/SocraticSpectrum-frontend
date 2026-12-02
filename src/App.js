@@ -1,69 +1,78 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Radar } from 'react-chartjs-2';
+import ThoughtReel from './ThoughtReel';
+import { rankProfiles } from './affinity';
 import 'chart.js/auto';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './App.css';
 
 const API = process.env.REACT_APP_API_URL || 'http://localhost:5000';
+const feedbackUrl = (thinker = '') => `https://github.com/AnkittSharmaa/SocraticSpectrum-frontend/issues/new?title=${encodeURIComponent(thinker ? `Feedback on ${thinker}` : 'Socratic Spectrum feedback: interpretation or match')}&body=${encodeURIComponent(`What felt inaccurate or unclear?\n\n${thinker ? `Thinker: ${thinker}\n` : 'Thinker or question (if relevant):\n'}\nWhat you expected, or how you would interpret it:\n\n`)}`;
+const FEEDBACK_URL = feedbackUrl();
 const QUESTIONS = [
   'People are free to shape who they become.',
   'Morality should be guided by universal principles.',
-  'Suffering can help us grow into wiser people.',
+  'Craving and attachment are major sources of human suffering.',
   'Life has a meaning waiting to be discovered.',
   'Reason should lead when choices are difficult.',
-  'Emotions can be trusted as a guide to what matters.',
+  'Understanding what causes our emotions can make us less ruled by them.',
   'Our destiny is predetermined.',
   'Belief in a higher power is necessary for a meaningful life.',
   'Art can reveal truths that reason cannot.',
   'Honesty is the right choice even when it causes harm.',
   'Personal happiness is a worthy purpose for a life.',
-  'A person can be deeply moral without religion.',
+  'A person can be deeply moral without belief in a creator god.',
   'Existence is more important than essence.',
   'People are inherently good.',
-  'Beauty is objective.',
-  'Individual freedom should outweigh the collective good.',
+  'Art is shaped by the society and material conditions in which it is made.',
+  'People should be free to make their own choices as long as they do not harm others.',
   'Death is the end of our existence.',
-  'Material possessions bring lasting happiness.',
+  'A person can flourish without wealth or material comfort.',
   'Peace is more valuable than justice.',
   'Life should be driven more by passion than reason.',
   "A society's institutions shape people's opportunities.",
-  'Education should be equally available to women and men.',
+  'When deciding whether an action is right, its results matter more than the rule it follows.',
   'A society should be judged by how it treats its most vulnerable people.',
-  'People should be free to pursue goals they have rationally chosen.',
-  "A person's character grows through practicing self-discipline.",
+  'Sometimes, a community’s needs should come before one person’s wishes.',
+  'Good character depends more on practiced habits than intentions alone.',
   'We should focus on what is within our control and accept what is not.',
   'Poetry and art can express truths ordinary language misses.',
   'A good life depends on living in harmony with the natural world.',
   'History reveals patterns that help explain how societies rise and fall.',
   'Freedom is most meaningful when people can act together in public life.',
 ];
+const QUESTION_DOMAINS = [
+  'worldview', 'ethics', 'ethics', 'worldview', 'worldview', 'ethics', 'worldview', 'worldview', 'worldview', 'ethics',
+  'ethics', 'ethics', 'worldview', 'ethics', 'worldview', 'publicLife', 'worldview', 'ethics', 'ethics', 'ethics',
+  'publicLife', 'ethics', 'publicLife', 'publicLife', 'ethics', 'publicLife', 'worldview', 'worldview', 'publicLife', 'publicLife',
+];
 const QUESTION_EXPLANATIONS = {
   'People are free to shape who they become.': 'This asks whether your choices can shape your character and future. Or do you think your life is mostly decided by things outside your control?',
   'Morality should be guided by universal principles.': 'This asks whether the same basic rules about right and wrong should apply to everyone. Or should people decide what is right based on their own situation?',
-  'Suffering can help us grow into wiser people.': 'This asks whether going through hard times can teach us something or make us stronger. It does not mean that suffering is always good or necessary.',
+  'Craving and attachment are major sources of human suffering.': 'This asks whether clinging to what we want or resisting change causes much of our distress. It does not mean that every wish or relationship is bad.',
   'Life has a meaning waiting to be discovered.': 'This asks whether life has a purpose that already exists for us to find. Or do people make their own meaning as they live?',
   'Reason should lead when choices are difficult.': 'This asks whether careful thinking should guide hard decisions more than feelings do. Consider which one you tend to trust when the stakes are high.',
-  'Emotions can be trusted as a guide to what matters.': 'This asks whether your feelings often help you understand what is important. Or do you think emotions can lead people in the wrong direction?',
+  'Understanding what causes our emotions can make us less ruled by them.': 'This asks whether noticing why a feeling arises can help you respond more freely instead of being pushed around by it.',
   'Our destiny is predetermined.': 'This asks whether the future is already set, even if we cannot see it yet. Or do people have real choices that can change what happens?',
   'Belief in a higher power is necessary for a meaningful life.': 'This asks whether a person needs to believe in God or a higher power to have a meaningful life. Or can someone find meaning without that belief?',
   'Art can reveal truths that reason cannot.': 'This asks whether stories, music, or images can help us understand things that logic alone may miss. Think of art as a way of seeing, not just entertainment.',
   'Honesty is the right choice even when it causes harm.': 'This asks whether telling the truth is always the right thing to do, even if it hurts someone. Or can there be times when kindness matters more than full honesty?',
   'Personal happiness is a worthy purpose for a life.': 'This asks whether making your own life happier is a good goal to aim for. It does not say that your happiness must matter more than everyone else’s.',
-  'A person can be deeply moral without religion.': 'This asks whether someone can know right from wrong and act kindly without following a religion. Or do you think religion is needed to guide a moral life?',
+  'A person can be deeply moral without belief in a creator god.': 'This asks whether someone can act ethically without believing a god created the universe. It does not ask whether religion can also guide people toward good lives.',
   'Existence is more important than essence.': 'This asks whether the life you actually live matters more than any fixed nature or role you were born with. In simple terms: do your choices make you who you are?',
   'People are inherently good.': 'This asks whether people are mostly kind and well-intentioned by nature. Or do you think people mostly look out for themselves unless society teaches them otherwise?',
-  'Beauty is objective.': 'This asks whether some things are beautiful no matter who is looking at them. Or is beauty entirely a matter of personal taste?',
-  'Individual freedom should outweigh the collective good.': 'This asks whether people should usually be free to choose for themselves, even when a group might benefit from a different choice. It is about balancing personal freedom with shared needs.',
+  'Art is shaped by the society and material conditions in which it is made.': 'This asks whether the time, society, and resources around an artist influence the art they create. Or can art be understood mostly apart from those conditions?',
+  'People should be free to make their own choices as long as they do not harm others.': 'This asks whether people should make their own choices unless those choices harm someone else. It is about when society may step in to limit a person’s freedom.',
   'Death is the end of our existence.': 'This asks whether a person stops existing completely when they die. Or do you believe some part of a person continues afterward?',
-  'Material possessions bring lasting happiness.': 'This asks whether owning things can keep making someone happy over time. Or does that happiness usually fade, no matter what someone owns?',
+  'A person can flourish without wealth or material comfort.': 'This asks whether a good life is possible without money or many comforts. It contrasts inner character and relationships with material conditions.',
   'Peace is more valuable than justice.': 'This asks whether keeping things calm is more important than correcting unfairness and holding people accountable. Which should come first when they conflict?',
   'Life should be driven more by passion than reason.': 'This asks whether strong interests and feelings should guide your life more than careful planning and logic. You can value both; choose which should lead.',
   "A society's institutions shape people's opportunities.": 'This asks whether things like schools, laws, and workplaces affect the chances people get in life. Or do you think individual effort matters much more than these systems?',
-  'Education should be equally available to women and men.': 'This asks whether women and men should have the same chance to learn and study. Agree if access to education should not depend on someone’s gender.',
+  'When deciding whether an action is right, its results matter more than the rule it follows.': 'This asks whether you should judge a choice mainly by what happens because of it, or by whether it follows a moral rule. For example, would a good result make it okay to break a rule?',
   'A society should be judged by how it treats its most vulnerable people.': 'This asks whether we can tell how fair a society is by looking at how it treats people with the least power or support. Think of people facing poverty, illness, or exclusion.',
-  'People should be free to pursue goals they have rationally chosen.': 'This asks whether people should be allowed to follow life goals they have thought through for themselves. Or should their goals sometimes be limited for other reasons?',
-  "A person's character grows through practicing self-discipline.": 'This asks whether repeatedly practicing habits like patience and self-control helps build someone’s character. It is about what practice can do over time.',
+  'Sometimes, a community’s needs should come before one person’s wishes.': 'This asks what should happen when one person’s wants conflict with the well-being of their community. Agree if the community should sometimes come first; disagree if the person’s choice should usually come first.',
+  'Good character depends more on practiced habits than intentions alone.': 'This asks whether being good comes mostly from repeatedly practicing good habits, rather than simply wanting or intending to do the right thing.',
   'We should focus on what is within our control and accept what is not.': 'This asks whether it is better to spend effort on things you can influence and let go of things you cannot. For example, your choices are yours; other people’s reactions are not.',
   'Poetry and art can express truths ordinary language misses.': 'This asks whether poems, paintings, or music can communicate ideas that everyday words struggle to explain. Think about how a work of art can make you feel or understand something.',
   'A good life depends on living in harmony with the natural world.': 'This asks whether living well means respecting nature and the limits of the world around us. Or can people live well while shaping nature mainly to meet their needs?',
@@ -71,11 +80,75 @@ const QUESTION_EXPLANATIONS = {
   'Freedom is most meaningful when people can act together in public life.': 'This asks whether freedom is more than making private choices—whether people also need a voice in public decisions. Think of speaking up, joining with others, and helping shape shared rules.',
 };
 
-const EXTENSION_DIMENSIONS = [15, 1, 18, 15, 19, 4, 8, 18, 3, 15];
-const withExtendedWeights = (profile) => ({
-  ...profile,
-  weights: [...profile.weights, ...EXTENSION_DIMENSIONS.map((dimension) => profile.weights[dimension])],
-});
+const EXTENSION_WEIGHTS = {
+  'Albert Camus': [3,3,4,4,3,4,4,3,3,4], 'Friedrich Nietzsche': [3,3,2,5,5,3,4,2,4,2], 'Søren Kierkegaard': [3,3,4,3,4,4,4,3,3,4],
+  'Jean-Paul Sartre': [4,4,4,5,3,2,3,3,3,4], 'Immanuel Kant': [3,3,4,4,5,3,3,3,3,4], Plato: [4,3,4,3,4,3,4,3,4,4],
+  'Karl Marx': [5,5,5,4,4,2,3,3,5,4], 'Gautama Buddha': [3,4,5,3,4,5,4,5,3,3], Confucius: [4,4,4,4,5,4,3,4,5,5],
+  'Adi Shankaracharya': [3,3,4,3,4,4,3,5,3,2], 'Guru Nanak': [4,5,5,4,4,4,4,4,3,4], 'Fyodor Dostoevsky': [4,3,4,3,3,3,5,3,3,3],
+  'Franz Kafka': [4,3,4,4,3,3,4,3,3,2], 'G. W. F. Hegel': [5,4,4,4,4,3,4,3,5,4], 'Islamic philosophy': [4,4,5,4,4,4,4,4,4,4],
+  'Ibn Khaldun': [5,4,5,4,4,3,3,4,5,4], 'Mary Wollstonecraft': [4,5,5,5,4,3,4,3,4,4], 'Simone de Beauvoir': [4,5,5,5,3,3,4,3,4,4],
+  'Ayn Rand': [2,2,2,5,4,3,2,2,3,1], 'Marcus Aurelius': [4,4,4,3,5,5,3,4,5,4], Epictetus: [3,3,4,3,5,5,2,4,3,3],
+  Rumi: [3,4,5,4,3,4,5,4,3,4], 'Lao Tzu': [3,3,4,3,4,5,4,5,3,3], Zhuangzi: [3,3,4,3,3,4,5,5,3,3],
+  'Hannah Arendt': [5,4,5,4,4,2,4,3,5,5], 'Jiddu Krishnamurti': [3,3,4,4,3,4,4,5,3,2],
+  'John Locke': [4,3,3,5,4,3,3,3,4,4], 'John Stuart Mill': [4,5,5,5,3,3,4,3,4,4],
+  'Baruch Spinoza': [3,3,4,4,3,4,3,5,4,2], Aristotle: [3,3,4,4,5,4,4,5,4,4],
+  'Arthur Schopenhauer': [3,3,4,3,3,3,5,4,3,2], 'Jean-Jacques Rousseau': [4,1,5,4,4,3,4,4,4,4],
+};
+// Explicitly curated positions are scored. A 3 is an unknown/placeholder and
+// is excluded; 1, 2, 4, and 5 are authored profile positions.
+const FOCUSED_QUESTION_TARGETS = {
+  16: { 'John Locke': 5, 'John Stuart Mill': 5, 'Ayn Rand': 5 },
+  22: { 'Immanuel Kant': 1, 'John Stuart Mill': 5 },
+  24: { 'Karl Marx': 5, Confucius: 5, 'G. W. F. Hegel': 5, 'Ibn Khaldun': 5, 'Guru Nanak': 4, 'Marcus Aurelius': 5, Epictetus: 5, 'John Stuart Mill': 5, Aristotle: 4, 'Jean-Jacques Rousseau': 5, 'Ayn Rand': 1 },
+};
+// Only these question/profile links are used in scoring. All other values are unknown (3).
+const SUPPORTED_PROFILE_QUESTIONS = {
+  'Albert Camus': [1, 4, 8, 12], 'Friedrich Nietzsche': [1, 2, 4, 12, 13], 'Søren Kierkegaard': [1, 4, 8],
+  'Jean-Paul Sartre': [1, 4, 7, 8, 12, 13], 'Immanuel Kant': [2, 5, 10, 12, 22], Plato: [2, 5, 9, 17],
+  'Karl Marx': [2, 12, 15, 18, 21, 23, 24, 29], 'Gautama Buddha': [3, 8, 12], Confucius: [21, 24, 25],
+  'Adi Shankaracharya': [5, 17], 'Guru Nanak': [8, 21, 23, 24], 'Fyodor Dostoevsky': [4, 8, 17],
+  'Franz Kafka': [21], 'G. W. F. Hegel': [21, 29, 30], 'Ibn Khaldun': [21, 24, 29],
+  'Mary Wollstonecraft': [2, 5, 21, 23], 'Simone de Beauvoir': [1, 4, 12, 13, 21, 23],
+  'Ayn Rand': [1, 2, 5, 11, 12, 16, 24], 'Marcus Aurelius': [5, 6, 18, 25, 26], Epictetus: [5, 6, 18, 25, 26],
+  Rumi: [4, 8, 9], 'Lao Tzu': [18, 28], Zhuangzi: [9, 18, 28], 'Hannah Arendt': [21, 30],
+  'John Locke': [2, 16, 21], 'John Stuart Mill': [11, 12, 16, 22], 'Baruch Spinoza': [5, 6, 7, 12, 28],
+  'Jiddu Krishnamurti': [6, 8, 12],
+  Aristotle: [5, 11, 25], 'Arthur Schopenhauer': [3, 9, 18], 'Jean-Jacques Rousseau': [14, 18, 21, 24],
+};
+const withExtendedWeights = (profile) => {
+  const weights = [...profile.weights, ...EXTENSION_WEIGHTS[profile.name]];
+  Object.entries(FOCUSED_QUESTION_TARGETS).forEach(([questionNumber, targets]) => {
+    weights[Number(questionNumber) - 1] = targets[profile.name] || 3;
+  });
+  // Item-specific corrections from the mapping audit.
+  if (profile.name === 'Karl Marx') { weights[1] = 1; weights[14] = 5; weights[17] = 1; }
+  if (profile.name === 'Ayn Rand') { weights[0] = 5; weights[1] = 5; }
+  if (profile.name === 'Adi Shankaracharya') weights[16] = 1;
+  if (profile.name === 'Gautama Buddha') { weights[2] = 5; weights[7] = 1; weights[11] = 5; }
+  if (profile.name === 'Jiddu Krishnamurti') { weights[5] = 5; weights[7] = 1; weights[11] = 5; }
+  if (profile.name === 'Arthur Schopenhauer') { weights[2] = 5; weights[17] = 5; }
+  if (profile.name === 'Immanuel Kant') weights[11] = 5;
+  if (['Albert Camus', 'Jean-Paul Sartre'].includes(profile.name)) { weights[7] = 1; weights[11] = 5; }
+  if (profile.name === 'Søren Kierkegaard' || profile.name === 'Fyodor Dostoevsky' || profile.name === 'Rumi') weights[7] = 5;
+  if (profile.name === 'Plato' || profile.name === 'Fyodor Dostoevsky') weights[16] = 1;
+  if (profile.name === 'Marcus Aurelius' || profile.name === 'Epictetus' || profile.name === 'Lao Tzu' || profile.name === 'Zhuangzi' || profile.name === 'Arthur Schopenhauer' || profile.name === 'Jean-Jacques Rousseau') weights[17] = 5;
+  if (profile.name === 'Aristotle' || profile.name === 'Karl Marx') weights[17] = 1;
+  if (['Albert Camus', 'Friedrich Nietzsche', 'Jean-Paul Sartre', 'Immanuel Kant', 'Karl Marx', 'Gautama Buddha', 'Ayn Rand', 'John Stuart Mill', 'Baruch Spinoza'].includes(profile.name)) weights[11] = 5;
+  if (['Confucius', 'Aristotle', 'Marcus Aurelius', 'Epictetus'].includes(profile.name)) weights[24] = 5;
+  if (['Marcus Aurelius', 'Epictetus', 'Baruch Spinoza'].includes(profile.name)) weights[5] = 5;
+  if (profile.name === 'Karl Marx') weights[2] = 3;
+  if (profile.name === 'Gautama Buddha') weights[2] = 5;
+  if (profile.name === 'Baruch Spinoza') weights[6] = 5;
+  const supportedSet = new Set(SUPPORTED_PROFILE_QUESTIONS[profile.name] || []);
+  const curatedWeights = weights.map((weight, index) => supportedSet.has(index + 1) ? weight : 3);
+  const supportedQuestions = [...supportedSet].filter((question) => curatedWeights[question - 1] !== 3);
+  return {
+    ...profile,
+    weights: curatedWeights,
+    supportedQuestions,
+    matchable: profile.matchable !== false && supportedQuestions.length >= 2,
+  };
+};
 
 const THINKER_DETAILS = {
   'Albert Camus': ['Absurdism', 'Camus explored the tension between our search for meaning and a universe that offers no easy answers. He argued for facing that tension honestly and choosing solidarity, freedom, and a vivid life.', 'How can we live fully without pretending to have every answer?'],
@@ -103,8 +176,16 @@ const THINKER_DETAILS = {
   'Lao Tzu': ['Daoism', 'The Dao De Jing, traditionally associated with Lao Tzu, reflects on the Dao, simplicity, humility, and action that does not force outcomes. It is a short poetic text with many interpretive translations.', 'Where might less force lead to a better result?'],
   'Zhuangzi': ['Daoism', 'The Zhuangzi uses playful stories and shifts in perspective to question rigid distinctions and certainty. Its Inner Chapters are often recommended as an accessible place to begin.', 'What changes when you try seeing this from another point of view?'],
   'Hannah Arendt': ['Political philosophy', 'Arendt wrote about political action, public life, power, and the conditions that allow people to appear and act together. The Human Condition examines labor, work, and action as distinct parts of human life.', 'What can people accomplish together that they cannot do alone?'],
+  'Jiddu Krishnamurti': ['Independent philosophical inquiry', 'Krishnamurti questioned psychological conditioning, dependence on authority, and fixed beliefs. He invited people to observe their own thoughts and reactions directly, without relying on a prescribed path.', 'What might you notice if you observed a reaction before judging it?'],
+  'John Locke': ['Classical liberalism', 'Locke argued that people have natural rights and that government is legitimate only through the consent of those it governs. His ideas strongly influenced later debates about liberty and political authority.', 'What rights should no government be allowed to take away?'],
+  'John Stuart Mill': ['Liberalism and utilitarianism', 'Mill defended freedom of thought and individual choice, while also asking how actions affect people’s well-being. His work explores where personal liberty ends and preventing harm to others begins.', 'When should society be allowed to limit someone’s freedom?'],
+  'Baruch Spinoza': ['Rationalism', 'Spinoza saw everything as part of one natural order. He believed that understanding the causes of our thoughts and emotions can help us become less ruled by them and live with greater freedom.', 'Could understanding why you feel something change how much it controls you?'],
+  Aristotle: ['Virtue ethics', 'Aristotle connected a good life with developing virtues through practice. Practical wisdom helps us judge what a situation calls for, while friendship and community support human flourishing.', 'What quality could you build by practicing it a little each day?'],
+  'Arthur Schopenhauer': ['Philosophical pessimism', 'Schopenhauer described life as shaped by restless striving that can bring suffering. He saw compassion and experiences such as music and art as ways to quiet that striving for a time.', 'Can art help us step outside our own wants and worries?'],
+  'Jean-Jacques Rousseau': ['Social-contract theory', 'Rousseau explored how society and inequality shape people, and asked what makes political authority legitimate. He argued that a just community should be grounded in a shared public will.', 'What makes a rule feel like it belongs to everyone?'],
 };
 const SCALE_LABELS = ['Strongly disagree', 'Disagree', 'Neither agree nor disagree', 'Agree', 'Strongly agree'];
+const answerInWords = (value) => ({ 1: 'strongly disagreed', 2: 'disagreed', 3: 'were in the middle', 4: 'agreed', 5: 'strongly agreed' }[Number(value)] || 'did not answer');
 
 const READING_STARTERS = {
   'Albert Camus': [{ title: 'The Myth of Sisyphus', note: 'A direct introduction to Camus on absurdity and revolt.' }],
@@ -132,14 +213,21 @@ const READING_STARTERS = {
   'Lao Tzu': [{ title: 'Dao De Jing (Tao Te Ching)', note: 'Compare translations; the short poetic chapters allow multiple readings.' }],
   Zhuangzi: [{ title: 'Zhuangzi — Inner Chapters', note: 'A good first section for its stories, humor, and shifting perspectives.' }],
   'Hannah Arendt': [{ title: 'The Human Condition', note: 'Her account of labor, work, and political action in public life.' }],
+  'Jiddu Krishnamurti': [{ title: 'Freedom from the Known', note: 'An accessible introduction to his questions about conditioning, awareness, and self-understanding.' }],
+  'John Locke': [{ title: 'Second Treatise of Government', note: 'His influential account of natural rights, consent, and the limits of government.' }],
+  'John Stuart Mill': [{ title: 'On Liberty', note: 'A readable starting point on individual freedom and when society may limit it.' }, { title: 'Utilitarianism', note: 'A concise statement of his moral theory centered on well-being.' }],
+  'Baruch Spinoza': [{ title: 'Ethics', note: 'His major work on God, nature, reason, emotion, and human freedom; a guide can help with its geometric style.' }],
+  Aristotle: [{ title: 'Nicomachean Ethics', note: 'His account of virtue, practical wisdom, friendship, and human flourishing.' }],
+  'Arthur Schopenhauer': [{ title: 'The World as Will and Representation', note: 'His major work on striving, suffering, and aesthetic experience; consider beginning with an introduction.' }],
+  'Jean-Jacques Rousseau': [{ title: 'The Social Contract', note: 'His argument about political legitimacy and the general will; read alongside a historical guide.' }],
 };
 
 const THINKERS = [
-  { name: 'Albert Camus', description: 'The absurdist who urged us to meet an indifferent universe with clarity, courage, and defiance.', weights: [4,3,2,5,4,4,4,4,4,4,5,3,4,4,3,3,3,3,3,5] },
-  { name: 'Friedrich Nietzsche', description: 'A fierce advocate for self-overcoming and creating values fit for a life fully lived.', weights: [5,4,5,5,4,5,5,3,5,4,5,4,4,5,3,4,4,4,4,3] },
+  { name: 'Albert Camus', description: 'The absurdist who urged us to meet an indifferent universe with clarity, courage, and defiance.', weights: [4,3,2,1,4,4,4,1,4,4,5,3,4,4,3,3,3,3,3,5] },
+  { name: 'Friedrich Nietzsche', description: 'A fierce advocate for self-overcoming and creating values fit for a life fully lived.', weights: [5,1,5,1,3,2,3,1,5,3,4,5,4,2,2,4,3,2,2,4] },
   { name: 'Søren Kierkegaard', description: 'An inward-looking thinker on faith, personal responsibility, and the risks of choosing.', weights: [3,3,3,5,3,3,5,4,2,5,4,5,4,3,4,4,3,2,3,4] },
-  { name: 'Jean-Paul Sartre', description: 'The existentialist who held that freedom and responsibility are inseparable.', weights: [5,4,5,5,3,3,3,5,3,5,4,5,4,5,4,3,3,4,3,5] },
-  { name: 'Immanuel Kant', description: 'A moral philosopher who asked us to act from principles we could will for everyone.', weights: [3,3,4,3,4,3,1,1,4,3,3,5,2,1,3,4,4,1,3,4] },
+  { name: 'Jean-Paul Sartre', description: 'The existentialist who held that freedom and responsibility are inseparable.', weights: [5,2,3,1,3,3,1,1,3,3,3,5,5,3,2,4,3,1,3,3] },
+  { name: 'Immanuel Kant', description: 'A moral philosopher who asked us to act from principles we could will for everyone.', weights: [3,5,3,3,5,2,1,3,3,5,3,5,3,2,3,3,3,2,2,1] },
   { name: 'Plato', description: 'A seeker of lasting truths, ideal forms, and wisdom guided by reason.', weights: [3,4,3,3,4,3,4,4,2,3,3,4,3,4,2,2,3,4,2,4] },
   { name: 'Karl Marx', description: 'A critic of class and power who imagined a more equal social order.', weights: [3,4,2,2,4,2,4,3,2,3,4,2,2,3,5,2,2,4,4,4] },
   { name: 'Gautama Buddha', description: 'A teacher of compassion, mindful attention, and freedom from needless suffering.', weights: [2,3,3,4,2,3,2,4,3,3,2,3,4,5,3,2,3,2,4,3] },
@@ -147,12 +235,12 @@ const THINKERS = [
   { name: 'Adi Shankaracharya', description: 'A philosopher of non-duality who explored the unity beneath apparent difference.', weights: [3,2,3,4,4,5,4,5,2,4,3,4,4,2,3,3,4,4,3,4] },
   { name: 'Guru Nanak', description: 'A teacher of devotion, equality, honest work, and service to others.', weights: [4,3,3,2,4,3,5,4,4,5,3,3,5,4,4,3,2,2,5,3] },
   { name: 'Fyodor Dostoevsky', description: 'A novelist who examined conscience, suffering, freedom, and the struggle for faith.', weights: [4,4,4,5,4,4,3,4,4,5,3,4,4,4,4,4,3,4,4,5] },
-  { name: 'Franz Kafka', description: 'A writer of alienation, uncertainty, and the strange machinery of modern life.', weights: [4,4,3,4,4,3,4,3,2,4,4,2,3,3,4,4,3,2,4,5] },
+  { name: 'Franz Kafka', description: 'A writer of alienation, uncertainty, and the strange machinery of modern life.', weights: [4,4,3,4,4,3,4,3,2,4,4,2,3,3,3,4,3,2,4,5] },
   { name: 'G. W. F. Hegel', description: 'A philosopher of history and change, shaped by the tensions within human ideas.', weights: [5,3,5,3,4,3,4,4,3,4,3,3,2,3,5,3,5,4,3,3] },
-  { name: 'Islamic philosophy', description: 'A rich tradition bringing reason and revelation into conversation about justice and existence.', weights: [4,1,3,2,2,4,4,2,4,5,4,3,3,3,2,2,4,4,4,2] },
+  { name: 'Islamic philosophy', description: 'A diverse intellectual tradition bringing reason, revelation, ethics, and questions about existence into conversation. It includes many thinkers and schools rather than one shared viewpoint.', weights: Array(20).fill(null), matchable: false },
   { name: 'Ibn Khaldun', description: 'A historian and social thinker who studied how solidarity, power, and economic life shape civilizations.', weights: [4,3,3,3,4,3,4,3,3,4,3,3,3,4,2,4,3,3,4,3] },
   { name: 'Mary Wollstonecraft', description: 'An Enlightenment writer who argued that equal education is essential to women’s freedom and moral development.', weights: [5,5,3,3,5,3,2,2,4,5,4,5,5,3,3,5,2,2,4,4] },
-  { name: 'Simone de Beauvoir', description: 'An existentialist philosopher who examined freedom, gender, and the social conditions that shape a life.', weights: [5,4,4,3,4,4,3,3,4,4,4,5,5,3,2,5,3,2,4,4] },
+  { name: 'Simone de Beauvoir', description: 'An existentialist philosopher who examined freedom, gender, and the social conditions that shape a life.', weights: [5,2,4,1,4,3,1,1,4,4,3,5,5,3,2,4,3,1,3,3] },
   { name: 'Ayn Rand', description: 'The founder of Objectivism, known for defending reason, individual rights, and rational self-interest.', weights: [5,2,2,2,5,2,2,1,2,4,5,3,5,2,2,1,3,5,1,5] },
   { name: 'Marcus Aurelius', description: 'A Roman emperor and Stoic whose private notes reflect on character, duty, and what lies within our control.', weights: [3,4,4,3,5,3,4,3,3,5,3,4,3,3,3,4,4,2,4,3] },
   { name: 'Epictetus', description: 'A Stoic teacher who emphasized freedom through sound judgment and attention to what we can control.', weights: [3,4,4,3,5,3,4,3,2,5,2,4,3,3,2,3,4,1,3,3] },
@@ -160,6 +248,13 @@ const THINKERS = [
   { name: 'Lao Tzu', description: 'The tradition-linked author of the Dao De Jing, associated with simplicity and acting in accord with the Dao.', weights: [2,3,4,4,3,4,4,4,4,3,2,3,3,4,3,2,3,2,4,2] },
   { name: 'Zhuangzi', description: 'A Daoist writer whose stories question rigid certainty and invite a wider view of change and nature.', weights: [3,3,4,3,3,4,3,3,5,3,2,3,3,4,2,2,3,2,4,2] },
   { name: 'Hannah Arendt', description: 'A political thinker of public life, shared action, freedom, and the conditions of political responsibility.', weights: [4,4,3,3,4,3,3,2,4,5,3,4,4,3,3,5,3,2,5,3] },
+  { name: 'Jiddu Krishnamurti', description: 'An Indian thinker who questioned psychological conditioning and authority, and emphasized self-observation, awareness, and freedom.', weights: [4,3,3,3,4,4,2,2,4,3,3,4,3,3,3,3,3,2,3,3] },
+  { name: 'John Locke', description: 'An English philosopher who defended natural rights, government by consent, religious toleration, and limits on political power.', weights: [5,4,3,3,5,3,2,2,3,4,4,5,4,3,3,5,3,2,2,2] },
+  { name: 'John Stuart Mill', description: 'A British philosopher who argued for individual liberty and assessed actions by their effects on well-being and harm.', weights: [5,3,4,3,5,4,3,1,4,2,5,5,4,4,3,5,3,2,3,3] },
+  { name: 'Baruch Spinoza', description: 'A Dutch philosopher who understood nature as one lawful whole and sought freedom through reason and understanding.', weights: [2,4,3,1,5,2,4,3,3,3,3,4,2,3,3,2,3,2,3,2] },
+  { name: 'Aristotle', description: 'An ancient Greek philosopher whose virtue ethics connects good character, practical wisdom, habit, and human flourishing.', weights: [3,4,4,4,5,3,3,3,3,3,4,4,2,3,4,3,3,2,3,2] },
+  { name: 'Arthur Schopenhauer', description: 'A German philosopher known for his account of striving and suffering, and for the respite he found in compassion and art.', weights: [3,3,5,3,4,2,3,2,5,4,2,4,3,2,3,2,3,2,3,2] },
+  { name: 'Jean-Jacques Rousseau', description: 'A Genevan philosopher who examined natural human goodness, inequality, education, and the foundations of legitimate political life.', weights: [4,2,4,3,4,4,2,2,3,3,4,4,3,5,3,2,3,2,3,4] },
 ];
 
 const ALL_THINKERS = THINKERS.map(withExtendedWeights);
@@ -174,28 +269,50 @@ const getReadingStarters = (thinker) => {
   return READING_STARTERS[key] || [];
 };
 
-function scoreMatches(answers, thinkers) {
-  return thinkers.map(({ name, weights }) => {
-    const dimensions = Math.min(answers.length, weights.length);
-    const centeredAnswers = answers.slice(0, dimensions).map((value) => value - 3);
-    const centeredWeights = weights.slice(0, dimensions).map((value) => value - 3);
-    const dot = centeredAnswers.reduce((sum, value, index) => sum + value * centeredWeights[index], 0);
-    const magnitudeA = Math.sqrt(centeredAnswers.reduce((sum, value) => sum + value * value, 0));
-    const magnitudeB = Math.sqrt(centeredWeights.reduce((sum, value) => sum + value * value, 0));
-    const similarity = magnitudeA && magnitudeB ? dot / (magnitudeA * magnitudeB) : 0;
-    return { name, percent: Math.round(((similarity + 1) / 2) * 100) };
-  }).sort((a, b) => b.percent - a.percent);
+function scoreMatches(answers, thinkers, questions) {
+  return rankProfiles(answers, thinkers, questions.map((question, index) => ({
+    text: question.text,
+    domain: QUESTION_DOMAINS[index],
+  })));
+}
+
+function isBuiltInAssessment(questions) {
+  return questions.length === QUESTIONS.length && questions.every(({ text }, index) => text === QUESTIONS[index]);
+}
+
+function logBrowserScoreDebug(scores, source) {
+  if (process.env.NODE_ENV !== 'development') return;
+  console.groupCollapsed(`[Socratic Spectrum score debug] ${source}`);
+  console.table(scores.map(({ name, rank, rankingScore, agreementPercent, supportedQuestionCount, domainCount }) => ({
+    name, rank, rankingScore, agreementPercent, supportedQuestionCount, domainCount,
+  })));
+  scores.forEach(({ name, questionBreakdown, domainBreakdown }) => {
+    console.groupCollapsed(name);
+    console.table(questionBreakdown);
+    console.table(domainBreakdown);
+    console.groupEnd();
+  });
+  console.groupEnd();
 }
 
 function App() {
-  const [questions, setQuestions] = useState(QUESTIONS.map((text) => ({ text })));
+  const [questions, setQuestions] = useState(QUESTIONS.map((text, index) => ({ text, domain: QUESTION_DOMAINS[index] })));
   const [thinkers, setThinkers] = useState(ALL_THINKERS);
-  const [answers, setAnswers] = useState(Array(QUESTIONS.length).fill(3));
+  const [answers, setAnswers] = useState(Array(QUESTIONS.length).fill(null));
   const [results, setResults] = useState(null);
+  const [resultsView, setResultsView] = useState('chart');
   const [currentPage, setCurrentPage] = useState(0);
   const [openExplanation, setOpenExplanation] = useState(null);
   const [screen, setScreen] = useState('home');
   const [expandedThinker, setExpandedThinker] = useState(null);
+  const [focusThinker, setFocusThinker] = useState(null);
+  const [theme, setTheme] = useState(() => {
+    try {
+      return window.localStorage.getItem('socratic-spectrum-theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
   const questionsPerPage = 5;
@@ -208,7 +325,7 @@ function App() {
     axios.get(`${API}/questions`).then((response) => {
       if (active && response.data.length) {
         setQuestions(response.data);
-        setAnswers(Array(response.data.length).fill(3));
+        setAnswers(Array(response.data.length).fill(null));
       }
     }).catch(() => {
       if (active) setNotice('Using the built-in assessment. Connect the API to load database questions.');
@@ -221,30 +338,54 @@ function App() {
     return () => { active = false; };
   }, []);
 
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.style.colorScheme = theme;
+    try {
+      window.localStorage.setItem('socratic-spectrum-theme', theme);
+    } catch {
+      // The selected theme still works for this visit when storage is unavailable.
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    if (screen !== 'thinkers' || !focusThinker) return;
+    const index = thinkers.findIndex((thinker) => thinker.name === focusThinker);
+    if (index < 0) return;
+    document.getElementById(`thinker-card-${index}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    setFocusThinker(null);
+  }, [screen, focusThinker, thinkers]);
+
+  const openThinker = (name) => {
+    setResults(null);
+    setExpandedThinker(name);
+    setFocusThinker(name);
+    setScreen('thinkers');
+  };
+
   const handleChange = (index, value) => {
-    setAnswers((previous) => previous.map((answer, i) => i === index ? Number(value) : answer));
+    setAnswers((previous) => previous.map((answer, i) => i === index ? value : answer));
   };
 
   const handleSubmit = async () => {
     setLoading(true);
     setNotice('');
     try {
-      const response = await axios.post(`${API}/submit`, { answers });
-      setResults(response.data);
-      const scoredDimensions = Math.min(answers.length, Math.max(0, ...thinkers.map((thinker) => thinker.weights?.length || 0)));
-      if (scoredDimensions < answers.length) setNotice(`Your matches currently use ${scoredDimensions} scored questions. The remaining ${answers.length - scoredDimensions} are saved in your response but need philosopher profile weights before they can affect your score.`);
-    } catch (error) {
-      const localProfiles = thinkers.filter((thinker) => Array.isArray(thinker.weights) && thinker.weights.length > 0);
-      if (localProfiles.length) {
-        setResults(scoreMatches(answers, localProfiles));
-        const scoredDimensions = Math.min(answers.length, Math.max(...localProfiles.map((thinker) => thinker.weights.length)));
-        setNotice(scoredDimensions < answers.length
-          ? `Calculated on this device using ${scoredDimensions} scored questions. The remaining ${answers.length - scoredDimensions} need philosopher profile weights before they can affect your score.`
-          : 'Your results were calculated on this device.');
-      } else {
-        setResults(scoreMatches(answers, ALL_THINKERS));
-        setNotice('Your results were calculated using the built-in thinker profiles.');
+      const response = await axios.post(`${API}/submit`, { answers, statements: questions.map(({ text }) => text) });
+      if (!Array.isArray(response.data) || response.data.some((score) => !Number.isFinite(score.rankingScore))) {
+        throw new Error('The API returned an incompatible ranking.');
       }
+      logBrowserScoreDebug(response.data, 'API');
+      setResults(response.data);
+    } catch (error) {
+      if (error.response?.status === 409 || !isBuiltInAssessment(questions)) {
+        setNotice('This assessment has changed. Reload the page to get the current questions.');
+        return;
+      }
+      const localScores = scoreMatches(answers, thinkers, questions);
+      logBrowserScoreDebug(localScores, 'browser fallback');
+      setResults(localScores);
+      setNotice('Your results were calculated on this device.');
     } finally {
       setLoading(false);
     }
@@ -252,13 +393,14 @@ function App() {
 
   const handleReset = () => {
     setResults(null);
-    setAnswers(Array(questions.length).fill(3));
+    setResultsView('chart');
+    setAnswers(Array(questions.length).fill(null));
     setCurrentPage(0);
     setNotice('');
     setScreen('home');
   };
 
-  const topMatches = useMemo(() => results ? [...results].sort((a, b) => b.percent - a.percent).slice(0, 3) : [], [results]);
+  const topMatches = useMemo(() => results?.filter(({ rank, rankingScore }) => rank <= 3 && rankingScore > 50) || [], [results]);
   const descriptions = new Map(thinkers.map((thinker) => [thinker.name, thinker.description]));
   const thinkerDetails = (name) => {
     const normalizedName = name.toLowerCase();
@@ -271,26 +413,34 @@ function App() {
     });
     return THINKER_DETAILS[knownName] || ['Philosophical tradition', descriptions.get(name) || 'A perspective to explore.', 'What question would you ask this thinker?'];
   };
+  const chartColors = theme === 'dark'
+    ? { fill: 'rgba(225, 132, 100, .2)', line: '#e18464', grid: '#3b3d36', labels: '#d1cec4' }
+    : { fill: 'rgba(204, 98, 67, .15)', line: '#c25c40', grid: '#e7e1d7', labels: '#534d43' };
 
   return (
     <main className="app-shell">
       <header className="site-header">
-        <a className="brand" href="#home" onClick={handleReset} aria-label="Socratic Spectrum home"><img className="brand-mark" src={`${process.env.PUBLIC_URL}/socratic-spectrum-mark.svg`} alt="" /> <span>SOCRATIC SPECTRUM</span></a>
+        <a className="brand" href="#home" onClick={handleReset} aria-label="Socratic Spectrum home"><img className="brand-mark" src={`${process.env.PUBLIC_URL}/socratic-wordmark.png`} alt="Socratic Spectrum" /></a>
         <nav className="site-nav" aria-label="Main navigation">
           <button className={`nav-link ${screen === 'home' ? 'active' : ''}`} onClick={() => { setScreen('home'); setResults(null); }}>Home</button>
           <button className={`nav-link ${screen === 'thinkers' ? 'active' : ''}`} onClick={() => { setScreen('thinkers'); setResults(null); }}>Meet the thinkers</button>
+          <button className={`nav-link ${screen === 'method' ? 'active' : ''}`} onClick={() => { setScreen('method'); setResults(null); }}>How matching works</button>
           <button className="nav-cta" onClick={() => { setScreen('quiz'); setResults(null); setCurrentPage(0); }}>Take the reflection ↗</button>
+          <button className="theme-toggle" type="button" aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} aria-pressed={theme === 'dark'} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`} onClick={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')}><span aria-hidden="true">{theme === 'dark' ? '☀' : '☾'}</span></button>
         </nav>
       </header>
 
       {screen === 'home' && !results && <section className="hero content-width">
-        <p className="eyebrow">A PHILOSOPHICAL SELF-PORTRAIT</p>
-        <h1>Find the ideas<br /><em>that feel like yours.</em></h1>
-        <p className="hero-copy">Thoughtful questions. A constellation of thinkers. A fresh way to see the values shaping your view of the world.</p>
-        {notice && <p className="notice" role="status">{notice}</p>}
-        <button className="primary-button" onClick={() => { setScreen('quiz'); setNotice(''); }}>Begin the reflection <span aria-hidden="true">↗</span></button>
-        <div className="hero-meta"><span>{questions.length} QUESTIONS</span><i /> <span>ABOUT {Math.max(4, Math.ceil(questions.length / 5))} MINUTES</span><i /> <span>NO RIGHT ANSWERS</span></div>
-        <button className="thinker-intro" onClick={() => setScreen('thinkers')}><span>CURIOUS ABOUT THE THINKERS?</span><p>Meet the philosophers in our collection <b aria-hidden="true">→</b></p></button>
+        <div className="hero-main">
+          <p className="eyebrow">A PHILOSOPHICAL SELF-PORTRAIT</p>
+          <h1>See what your ideas<br /><em>have in common.</em></h1>
+          <p className="hero-copy">A thoughtful reflection on the questions that shape how you live, choose, and make sense of the world — alongside thinkers who asked them before you.</p>
+          {notice && <p className="notice" role="status">{notice}</p>}
+          <div className="hero-actions"><button className="primary-button" onClick={() => { setScreen('quiz'); setNotice(''); }}>Begin the reflection <span aria-hidden="true">↗</span></button><button className="hero-secondary" onClick={() => setScreen('thinkers')}>Explore the thinkers <span aria-hidden="true">→</span></button></div>
+          <div className="hero-meta"><span>{questions.length} QUESTIONS</span><i /> <span>ABOUT {Math.max(4, Math.ceil(questions.length / 5))} MINUTES</span><i /> <span>NO RIGHT ANSWERS</span></div>
+        </div>
+        <ThoughtReel onBrowseThinker={openThinker} />
+        <div className="home-feedback"><div><span className="feedback-kicker">HELP US GET IT RIGHT</span><p>Think we’ve misunderstood a thinker or an idea?</p></div><a href={FEEDBACK_URL} target="_blank" rel="noreferrer">Tell us what feels off <span aria-hidden="true">↗</span></a></div>
       </section>}
 
       {screen === 'thinkers' && !results && <section className="directory content-width">
@@ -301,7 +451,7 @@ function App() {
           const [tradition, about, prompt] = thinkerDetails(thinker.name);
           const readings = getReadingStarters(thinker);
           const expanded = expandedThinker === thinker.name;
-          return <article className={`thinker-card ${expanded ? 'expanded' : ''}`} key={thinker._id || thinker.name}>
+          return <article className={`thinker-card ${expanded ? 'expanded' : ''}`} id={`thinker-card-${index}`} key={thinker._id || thinker.name}>
             <span className="thinker-card-number">{String(index + 1).padStart(2, '0')}</span>
             <p className="thinker-tradition">{tradition}</p>
             <h2>{thinker.name}</h2>
@@ -313,13 +463,31 @@ function App() {
         <div className="directory-footer"><p>Ready to see which perspectives resonate with you?</p><button className="primary-button" onClick={() => { setCurrentPage(0); setScreen('quiz'); }}>Begin the reflection <span>↗</span></button></div>
       </section>}
 
+      {screen === 'method' && !results && <section className="method content-width">
+        <p className="eyebrow">A FRIENDLY GUIDE TO THE SCORES</p>
+        <h1>How matching<br /><em>works.</em></h1>
+        <p className="method-intro">Think of each answer as a dot on a ruler. We compare your dots with a thinker's ideas, then find which profiles sit closest. There are no right answers, and a score never sums up a whole person.</p>
+
+        <div className="method-steps">
+          <article className="method-card"><span>01</span><h2>You answer 30 statements</h2><p>For each one, choose from 1 (strongly disagree) to 5 (strongly agree). Your answers describe what you think today; they are not a test you can pass or fail.</p></article>
+          <article className="method-card"><span>02</span><h2>We compare only useful questions</h2><p>Each thinker has an estimated answer for questions connected to their ideas. For example, question 22 compares outcome-focused ethics with duty-and-rule ethics. If we do not have a clear enough position for a thinker, that question is skipped for them. A blank or uncertain view is not treated as “neutral.”</p></article>
+          <article className="method-card"><span>03</span><h2>Nearby answers earn more</h2><p>The closer your answer is to a thinker's profile value, the more that question contributes. The same answer earns 100%; each step apart earns 75%, 50%, 25%, then 0% at the opposite ends.</p></article>
+          <article className="method-card"><span>04</span><h2>More evidence gives a match more weight</h2><p>We leave out neutral and skipped answers and need at least two usable answers for a thinker. Affinity moves farther from the midpoint as more evidence supports agreement or disagreement.</p></article>
+        </div>
+
+        <div className="method-example"><h2>How coverage affects affinity</h2><p>Two exact matches give 100% agreement and 67% affinity. Eight answers averaging about 91% agreement give 77% affinity. We show agreement and coverage so you can see what drives the result.</p></div>
+        <div className="method-note"><h2>What the score means—and what it doesn’t</h2><p>A higher score means your answers are closer to that profile on the questions we compared. It does not mean you are that philosopher, that they would agree with everything you believe, or that the score is a scientific measurement. Historical thinkers never filled in this quiz; their profile values are careful interpretations of their work.</p><p>Some entries describe a whole tradition with many different schools. For example, Islamic philosophy stays in the library, but is not scored as if it were one person with one shared opinion.</p></div>
+
+        <div className="method-actions"><button className="secondary-button" onClick={() => setScreen('thinkers')}>Meet the thinkers</button><button className="primary-button" onClick={() => { setCurrentPage(0); setScreen('quiz'); }}>Take the reflection <span>↗</span></button></div>
+      </section>}
+
       {screen === 'quiz' && !results && <section className="quiz content-width">
         <div className="quiz-heading"><div><p className="eyebrow">YOUR REFLECTION</p><h1>Let your instincts answer.</h1></div><button className="text-button" onClick={handleReset}>Exit</button></div>
         <div className="progress-meta"><span>REFLECTION {String(currentPage + 1).padStart(2, '0')} / {String(pageCount).padStart(2, '0')}</span><span>{Math.round(((startIndex + currentQuestions.length) / questions.length) * 100)}%</span></div>
         <div className="progress-track"><span style={{ width: `${((currentPage + 1) / pageCount) * 100}%` }} /></div>
         <div className="question-list">{currentQuestions.map((question, offset) => {
           const index = startIndex + offset;
-          const value = answers[index] ?? 3;
+          const value = answers[index];
           const explanationId = `question-help-${index}`;
           const isExplanationOpen = openExplanation === index;
           return <article className="question-card" key={question._id || index}>
@@ -327,7 +495,7 @@ function App() {
             <div className="question-content"><div className="question-title-row"><h2>{question.text}</h2><button className="question-help-toggle" type="button" aria-label={`${isExplanationOpen ? 'Hide' : 'Show'} simple explanation for question ${index + 1}`} aria-expanded={isExplanationOpen} aria-controls={explanationId} onClick={() => setOpenExplanation(isExplanationOpen ? null : index)}>i</button></div>
               {isExplanationOpen && <p className="question-help" id={explanationId} role="note">{QUESTION_EXPLANATIONS[question.text] || 'In simple terms, this asks whether you agree with the idea in this statement. Choose the answer that comes closest to what you think.'}</p>}
               <div className="scale-options" role="group" aria-label={`Your answer to: ${question.text}`}>{SCALE_LABELS.map((label, optionIndex) => { const option = optionIndex + 1; return <button key={option} className={`scale-option ${value === option ? 'selected' : ''}`} aria-label={`${option}: ${label}`} aria-pressed={value === option} onClick={() => handleChange(index, option)}><strong>{option}</strong><small>{label}</small></button>; })}</div>
-              <p className="answer-caption">Choose how much you agree with this statement.</p>
+              <button type="button" className="text-button" aria-pressed={value === null} onClick={() => handleChange(index, null)}>Unsure / skip</button>
             </div>
           </article>;
         })}</div>
@@ -335,15 +503,18 @@ function App() {
         {notice && <p className="notice" role="status">{notice}</p>}
       </section>}
 
-      {results && <section className="results content-width">
-        <p className="eyebrow">YOUR PHILOSOPHICAL SELF-PORTRAIT</p><h1>Your ideas have <em>company.</em></h1><p className="hero-copy">These traditions share some of your instincts. Think of them as conversation starters, not labels.</p>
-        <div className="results-grid"><div className="chart-card"><p className="card-eyebrow">THE WIDER SPECTRUM</p><div className="chart-wrap"><Radar data={{ labels: results.map((item) => item.name), datasets: [{ label: 'Affinity', data: results.map((item) => item.percent), backgroundColor: 'rgba(204, 98, 67, .15)', borderColor: '#c25c40', pointBackgroundColor: '#c25c40', borderWidth: 2 }] }} options={{ responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: '#e7e1d7' }, angleLines: { color: '#e7e1d7' }, pointLabels: { color: '#534d43', font: { size: 11 } } } }, plugins: { legend: { display: false } } }} /></div></div>
-          <div className="matches"><p className="card-eyebrow">CLOSEST CURRENTS</p>{topMatches.map((match, index) => { const readings = getReadingStarters(thinkers.find((thinker) => thinker.name === match.name) || { name: match.name }); return <article className="match-card" key={match.name}><span className="match-rank">0{index + 1}</span><div className="match-info"><div className="match-title"><h2>{match.name}</h2><span>{match.percent}% affinity</span></div><div className="match-track"><span style={{ width: `${match.percent}%` }} /></div><p>{descriptions.get(match.name) || 'A perspective worth exploring.'}</p>{readings.length > 0 && <div className="match-reading"><span>READ NEXT</span>{readings.map((work) => <div key={work.title}><strong>{work.title}</strong><small>{work.note}</small><a href={`https://books.google.com/books?q=${encodeURIComponent(`${work.title} ${match.name}`)}`} target="_blank" rel="noreferrer">Find a copy ↗</a></div>)}</div>}</div></article>; })}</div>
+      {results?.length === 0 && <section className="results content-width"><h1>More answers needed</h1><p>Choose agree or disagree on more statements to give us enough evidence for a match. Neutral and skipped answers are left out of the ranking.</p><button className="primary-button" onClick={() => { setResults(null); setCurrentPage(0); }}>Review my answers</button></section>}
+      {results?.length > 0 && <section className="results content-width">
+        <p className="eyebrow">YOUR PHILOSOPHICAL SELF-PORTRAIT</p><h1>Your ideas have <em>company.</em></h1><p className="hero-copy">Explore where your answers align with the thinkers and where your views differ.</p>
+        <p className="match-method-note">We compare your answers with ideas associated with each thinker. Treat these matches as starting points for exploring their work, not labels or final judgments.</p>
+                <div className="results-view-controls" role="group" aria-label="Choose how to view your results"><span>VIEW AS</span><button type="button" className={resultsView === 'chart' ? 'view-choice active' : 'view-choice'} aria-pressed={resultsView === 'chart'} onClick={() => setResultsView('chart')}>Graph</button><button type="button" className={resultsView === 'table' ? 'view-choice active' : 'view-choice'} aria-pressed={resultsView === 'table'} onClick={() => setResultsView('table')}>Table</button></div>
+        <div className="results-grid"><div className="chart-card"><p className="card-eyebrow">{resultsView === 'chart' ? 'THE WIDER SPECTRUM' : 'ALL PHILOSOPHER MATCHES'}</p>{resultsView === 'chart' ? <div className="chart-wrap"><Radar data={{ labels: results.map((item) => item.name), datasets: [{ label: 'Affinity', data: results.map((item) => item.percent), backgroundColor: chartColors.fill, borderColor: chartColors.line, pointBackgroundColor: chartColors.line, borderWidth: 2 }] }} options={{ responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: chartColors.grid }, angleLines: { color: chartColors.grid }, pointLabels: { color: chartColors.labels, font: { size: 11 } } } }, plugins: { legend: { display: false } } }} /></div> : <div className="ranking-table-wrap"><table className="ranking-table"><thead><tr><th scope="col">#</th><th scope="col">Thinker</th><th scope="col">Affinity</th><th scope="col">Answers compared</th><th scope="col" className="ranking-bar-heading"><span className="visually-hidden">Match level</span></th></tr></thead><tbody>{results.map((item) => <tr key={item.name}><td>{String(item.rank).padStart(2, '0')}</td><th scope="row">{item.name}</th><td><strong>{item.percent}%</strong></td><td>{item.supportedQuestionCount}</td><td><div className="ranking-track" aria-label={`${item.percent}% affinity`}><span style={{ width: `${item.percent}%` }} /></div></td></tr>)}</tbody></table></div>}</div>
+          <div className="matches"><p className="card-eyebrow">CLOSEST CURRENTS</p>{topMatches.length === 0 && <p>Your answers did not show a positive overall affinity with the profiles we could compare.</p>}{topMatches.map((match) => { const readings = getReadingStarters(thinkers.find((thinker) => thinker.name === match.name) || { name: match.name }); const orderedEvidence = [...match.questionBreakdown].sort((a, b) => a.difference - b.difference || a.question - b.question); const closest = orderedEvidence.filter((item) => item.difference <= 1).slice(0, 2); const contrast = [...orderedEvidence].sort((a, b) => b.difference - a.difference || a.question - b.question).find((item) => item.difference >= 2); return <article className="match-card" key={match.name}><span className="match-rank">{String(match.rank).padStart(2, '0')}</span><div className="match-info"><div className="match-title"><h2>{match.name}</h2><span>{match.percent}% affinity</span></div><div className="match-track"><span style={{ width: `${match.percent}%` }} /></div><p>{Math.round(match.agreementPercent)}% agreement across {match.supportedQuestionCount} answers in {match.domainCount} {match.domainCount === 1 ? 'area' : 'areas'}.</p><p>{descriptions.get(match.name) || 'A perspective worth exploring.'}</p><details className="match-why"><summary>Why this match?</summary><div className="match-why-content"><p className="match-why-intro">{closest.length ? `Here are the closest points of agreement with ${match.name}.` : `Review the comparisons behind this match.`}</p>{closest.map((item) => <div className="match-why-item" key={item.question}><strong>{item.statement}</strong><span>You {answerInWords(item.userAnswer)}. This sits close to the perspective associated with {match.name}.</span></div>)}{contrast && <><p className="match-why-label">A PLACE YOU MAY SEE THINGS DIFFERENTLY</p><div className="match-why-item"><strong>{contrast.statement}</strong><span>You {answerInWords(contrast.userAnswer)}. This is one point where your view differs from our reading of {match.name}’s work.</span></div></>}<p className="match-why-footnote">This is an interpretation of the thinker’s work, not an answer they personally gave to the quiz.</p></div></details><a className="match-feedback-link" href={feedbackUrl(match.name)} target="_blank" rel="noreferrer">Flag a possible misinterpretation ↗</a>{readings.length > 0 && <div className="match-reading"><span>READ NEXT</span>{readings.map((work) => <div key={work.title}><strong>{work.title}</strong><small>{work.note}</small><a href={`https://books.google.com/books?q=${encodeURIComponent(`${work.title} ${match.name}`)}`} target="_blank" rel="noreferrer">Find a copy ↗</a></div>)}</div>}</div></article>; })}</div>
         </div>
         <div className="results-footer"><p>People are more than a score. Let this be a starting point for your own questions.</p><button className="secondary-button" onClick={handleReset}>← Start again</button></div>{notice && <p className="notice" role="status">{notice}</p>}
       </section>}
 
-      <footer className="site-footer"><span className="footer-brand"><img src={`${process.env.PUBLIC_URL}/socratic-spectrum-mark.svg`} alt="" /> SOCRATIC SPECTRUM</span><span>Curiosity before certainty.</span></footer>
+      <footer className="site-footer"><span className="footer-brand"><img src={`${process.env.PUBLIC_URL}/socratic-icon-192.png`} alt="" /> SOCRATIC SPECTRUM</span><button className="footer-method-link" onClick={() => { setScreen('method'); setResults(null); }}>How matching works</button><a className="footer-feedback-link" href={FEEDBACK_URL} target="_blank" rel="noreferrer">Report a mismatch or interpretation issue ↗</a><span>Curiosity before certainty.</span></footer>
     </main>
   );
 }
