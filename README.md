@@ -1,19 +1,12 @@
-# Getting Started with Create React App
+# Socratic Spectrum Frontend
 
-## Inspect score calculations in your browser
+## How philosopher affinity works
 
-Detailed scoring logs are enabled automatically when you run the website in development mode with `npm start`. They are not printed by the production build.
+The match cards show affinity, weighted agreement, comparison coverage, and evidence confidence. Open **Why this match?** to see passage links and whether the interpretation is close to the text or inferred.
 
-1. Start the website locally and open `http://localhost:3000`.
-2. Open the browser Developer Tools: press **F12**, or **Ctrl+Shift+J** in Chrome/Edge.
-3. Choose the **Console** tab and submit the reflection.
-4. Expand the log group that begins with **Socratic Spectrum score debug**. Expand **Per-question and per-topic calculations** and then a thinker to see the comparisons.
+The API and browser fallback use the same versioned calibration catalog, scoring rules, and roster. For the built-in assessment, the browser uses its bundled scorer when the API is unavailable or returns an incompatible ranking response, including an unversioned array. An empty ranking with the current version is a valid result. The 30-question assessment and full thinker directory are available offline. The calibrated catalog currently supports ranking for 11 thinkers when enough of your answers overlap their sourced positions.
 
-The tables show each submitted answer, the profile value it was compared with, the difference, per-question similarity, area summaries, skipped question numbers, and the filtered backend ranking. A final comparison table shows whether the browser's calculation matches the backend's percentage for each thinker. Every supported item counts once in the total mean; an unknown profile value of `3` is skipped.
-
-These logs contain the submitted answers, which can reveal personal beliefs. They are restricted to local development and should not be enabled in a production build.
-
-This project was bootstrapped with [Create React App](https://github.com/facebook/create-react-app).
+The backend README explains the weighting, shared denominator, confidence thresholds and validation limits. The scoring implementation and calibration must be updated together in both repositories. Backend tests check them for parity when both repositories are present.
 
 ## Available Scripts
 

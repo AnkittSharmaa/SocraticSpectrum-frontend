@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { Radar } from 'react-chartjs-2';
 import ThoughtReel from './ThoughtReel';
+import { rankAssessment } from './affinity';
+import calibration from './calibration.json';
 import 'chart.js/auto';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './App.css';
@@ -236,7 +238,7 @@ const THINKERS = [
   { name: 'Fyodor Dostoevsky', description: 'A novelist who examined conscience, suffering, freedom, and the struggle for faith.', weights: [4,4,4,5,4,4,3,4,4,5,3,4,4,4,4,4,3,4,4,5] },
   { name: 'Franz Kafka', description: 'A writer of alienation, uncertainty, and the strange machinery of modern life.', weights: [4,4,3,4,4,3,4,3,2,4,4,2,3,3,3,4,3,2,4,5] },
   { name: 'G. W. F. Hegel', description: 'A philosopher of history and change, shaped by the tensions within human ideas.', weights: [5,3,5,3,4,3,4,4,3,4,3,3,2,3,5,3,5,4,3,3] },
-  { name: 'Islamic philosophy', description: 'A diverse intellectual tradition bringing reason, revelation, ethics, and questions about existence into conversation. It includes many thinkers and schools rather than one shared viewpoint.', weights: Array(20).fill(3), matchable: false },
+  { name: 'Islamic philosophy', description: 'A diverse intellectual tradition bringing reason, revelation, ethics, and questions about existence into conversation. It includes many thinkers and schools rather than one shared viewpoint.', weights: Array(20).fill(null), matchable: false },
   { name: 'Ibn Khaldun', description: 'A historian and social thinker who studied how solidarity, power, and economic life shape civilizations.', weights: [4,3,3,3,4,3,4,3,3,4,3,3,3,4,2,4,3,3,4,3] },
   { name: 'Mary Wollstonecraft', description: 'An Enlightenment writer who argued that equal education is essential to women’s freedom and moral development.', weights: [5,5,3,3,5,3,2,2,4,5,4,5,5,3,3,5,2,2,4,4] },
   { name: 'Simone de Beauvoir', description: 'An existentialist philosopher who examined freedom, gender, and the social conditions that shape a life.', weights: [5,2,4,1,4,3,1,1,4,4,3,5,5,3,2,4,3,1,3,3] },
@@ -268,144 +270,36 @@ const getReadingStarters = (thinker) => {
   return READING_STARTERS[key] || [];
 };
 
-function scoreMatches(answers, thinkers, questions) {
-  return thinkers.filter(({ matchable, weights, supportedQuestions }) => matchable !== false
-    && Array.isArray(weights) && weights.length === answers.length
-    && Array.isArray(supportedQuestions) && supportedQuestions.length > 0)
-    .map(({ name, weights, supportedQuestions }) => {
-    const scoresByDomain = new Map();
-    const supported = new Set(supportedQuestions);
-    const questionBreakdown = [];
-    answers.forEach((answer, index) => {
-      if (!supported.has(index + 1)) return;
-      const domain = questions[index]?.domain || QUESTION_DOMAINS[index] || 'worldview';
-      if (!scoresByDomain.has(domain)) scoresByDomain.set(domain, []);
-      const similarity = 1 - Math.abs(answer - weights[index]) / 4;
-      scoresByDomain.get(domain).push(similarity);
-      questionBreakdown.push({
-        question: index + 1,
-        statement: questions[index]?.text || QUESTIONS[index],
-        topic: domain,
-        userAnswer: answer,
-        profileWeight: weights[index],
-        difference: Math.abs(answer - weights[index]),
-        similarityPercent: Math.round(similarity * 100),
-      });
-    });
-    const domainBreakdown = [...scoresByDomain.entries()].map(([topic, scores]) => ({
-      topic,
-      questionCount: scores.length,
-      averagePercent: Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 100),
-    }));
-    const totalDifference = questionBreakdown.reduce((sum, item) => sum + item.difference, 0);
-    const includedQuestionNumbers = new Set(questionBreakdown.map(({ question }) => question));
-    return {
-      name,
-      percent: questionBreakdown.length
-        ? Math.round(100 * (1 - totalDifference / (4 * questionBreakdown.length)))
-        : 0,
-      supportedQuestionCount: includedQuestionNumbers.size,
-      domainCount: domainBreakdown.length,
-      domainBreakdown,
-      questionBreakdown: questionBreakdown.filter(({ question }) => includedQuestionNumbers.has(question)),
-      notComparedQuestions: answers.map((_answer, index) => {
-        const question = index + 1;
-        if (includedQuestionNumbers.has(question)) return null;
-        return { question, reason: supported.has(question) ? 'profile weight is not available' : 'no supported profile position' };
-      }).filter(Boolean),
-    };
-  }).filter((score) => score.supportedQuestionCount > 0).sort((a, b) => b.percent - a.percent);
+function isBuiltInAssessment(questions) {
+  return questions.length === QUESTIONS.length && questions.every(({ text }, index) => text === QUESTIONS[index]);
 }
 
-function profileNameKey(name) {
-  const key = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
-  return key === 'georgwilhelmfriedrichhegel' ? 'gwfhegel' : key;
-}
-
-function filterBackendRanking(scores, thinkers) {
-  if (!Array.isArray(scores)) throw new Error('The API returned an invalid ranking.');
-  const knownProfiles = new Map(thinkers.map((thinker) => [profileNameKey(thinker.name), thinker]));
-  const filtered = scores.filter((score) => {
-    const profile = knownProfiles.get(profileNameKey(score?.name));
-    return profile && profile.matchable !== false
-      && Number.isFinite(Number(score.percent))
-      && Number(score.supportedQuestionCount) > 0;
-  }).map((score) => ({
-    name: score.name,
-    percent: Number(score.percent),
-    supportedQuestionCount: Number(score.supportedQuestionCount),
-    domainCount: Number(score.domainCount) || 0,
-  })).sort((left, right) => right.percent - left.percent);
-  if (!filtered.length) throw new Error('The API returned no usable thinker matches.');
-  return filtered;
-}
-
-function logBrowserScoreDebug(answers, questions, thinkers, serverScores, calculationSource) {
+function logBrowserScoreDebug(scores, source) {
   if (process.env.NODE_ENV !== 'development') return;
-  const timestamp = new Date().toLocaleString();
-  const localScores = scoreMatches(answers, thinkers, questions);
-  const scoredNames = new Set(localScores.map(({ name }) => name));
-  const skippedProfiles = thinkers.map((thinker) => {
-    let reason = null;
-    if (thinker.matchable === false) reason = 'library only (not ranked)';
-    else if (!Array.isArray(thinker.weights) || thinker.weights.length !== answers.length) reason = 'profile and answer counts differ';
-    else if (!Array.isArray(thinker.supportedQuestions) || thinker.supportedQuestions.length === 0) reason = 'no supported profile positions';
-    else if (!scoredNames.has(thinker.name)) reason = 'no supported profile positions';
-    return reason ? { name: thinker.name, reason } : null;
-  }).filter(Boolean);
-
-  console.groupCollapsed(`[Socratic Spectrum score debug] ${timestamp}`);
-  console.log('Calculation source:', calculationSource);
-  console.log('Formula: similarity = 1 - total absolute answer/profile differences divided by 4 times the number of supported questions; each supported question counts once.');
-  console.table(answers.map((answer, index) => ({
-    question: index + 1,
-    statement: questions[index]?.text || QUESTIONS[index],
-    topic: questions[index]?.domain || QUESTION_DOMAINS[index] || 'worldview',
-    answer,
+  console.groupCollapsed(`[Socratic Spectrum score debug] ${source}`);
+  console.table(scores.map(({ name, rank, rankingScore, agreementPercent, supportedQuestionCount, domainCount }) => ({
+    name, rank, rankingScore, agreementPercent, supportedQuestionCount, domainCount,
   })));
-  if (skippedProfiles.length) {
-    console.groupCollapsed(`Profiles not ranked (${skippedProfiles.length})`);
-    console.table(skippedProfiles);
-    console.groupEnd();
-  }
-  console.groupCollapsed(`Per-question and per-topic calculations (${localScores.length} profiles)`);
-  localScores.forEach((profile) => {
-    console.groupCollapsed(`${profile.name}: ${profile.percent}% similarity`);
-    console.table(profile.questionBreakdown);
-    console.table(profile.domainBreakdown);
-    console.table(profile.notComparedQuestions);
-    console.log('Final:', {
-      percent: profile.percent,
-      supportedQuestionCount: profile.supportedQuestionCount,
-      domainCount: profile.domainCount,
-    });
+  scores.forEach(({ name, questionBreakdown, domainBreakdown }) => {
+    console.groupCollapsed(name);
+    console.table(questionBreakdown);
+    console.table(domainBreakdown);
     console.groupEnd();
   });
   console.groupEnd();
-  console.groupCollapsed('Backend ranking returned to the website');
-  console.table(serverScores.map(({ name, percent, supportedQuestionCount, domainCount }, index) => ({
-    rank: index + 1, name, percent, supportedQuestionCount, domainCount,
-  })));
-  console.groupEnd();
-  console.groupCollapsed('Local calculation compared with backend result');
-  const serverByName = new Map(serverScores.map((score) => [profileNameKey(score.name), score.percent]));
-  console.table(localScores.map(({ name, percent, supportedQuestionCount, domainCount }) => ({
-    name,
-    localPercent: percent,
-    backendPercent: serverByName.get(profileNameKey(name)),
-    samePercent: serverByName.has(profileNameKey(name)) && serverByName.get(profileNameKey(name)) === percent,
-    supportedQuestionCount,
-    domainCount,
-  })));
-  console.groupEnd();
-  console.log('Top three shown:', serverScores.slice(0, 3).map(({ name, percent }, index) => ({ rank: index + 1, name, percent })));
-  console.groupEnd();
+}
+
+function PositionEvidence({ evidence }) {
+  return <>
+    <span>{evidence.status === 'direct' ? 'Close textual support' : 'Inferred position'}. {evidence.rationale}</span>
+    <a href={evidence.source.url} target="_blank" rel="noreferrer">{evidence.source.title} · {evidence.locator}</a>
+  </>;
 }
 
 function App() {
   const [questions, setQuestions] = useState(QUESTIONS.map((text, index) => ({ text, domain: QUESTION_DOMAINS[index] })));
   const [thinkers, setThinkers] = useState(ALL_THINKERS);
-  const [answers, setAnswers] = useState(Array(QUESTIONS.length).fill(3));
+  const [answers, setAnswers] = useState(Array(QUESTIONS.length).fill(null));
   const [results, setResults] = useState(null);
   const [resultsView, setResultsView] = useState('chart');
   const [currentPage, setCurrentPage] = useState(0);
@@ -432,7 +326,7 @@ function App() {
     axios.get(`${API}/questions`).then((response) => {
       if (active && response.data.length) {
         setQuestions(response.data);
-        setAnswers(Array(response.data.length).fill(3));
+        setAnswers(Array(response.data.length).fill(null));
       }
     }).catch(() => {
       if (active) setNotice('Using the built-in assessment. Connect the API to load database questions.');
@@ -471,30 +365,33 @@ function App() {
   };
 
   const handleChange = (index, value) => {
-    setAnswers((previous) => previous.map((answer, i) => i === index ? Number(value) : answer));
+    setAnswers((previous) => previous.map((answer, i) => i === index ? value : answer));
   };
 
   const handleSubmit = async () => {
     setLoading(true);
     setNotice('');
     try {
-      const response = await axios.post(`${API}/submit`, { answers });
-      const backendRanking = filterBackendRanking(response.data, thinkers);
-      logBrowserScoreDebug(answers, questions, thinkers, backendRanking, 'filtered backend API ranking; per-question details recomputed in the browser from loaded profiles');
-      setResults(backendRanking);
-    } catch (error) {
-      const localProfiles = thinkers.filter((thinker) => thinker.matchable !== false && Array.isArray(thinker.weights) && thinker.weights.length > 0);
-      if (localProfiles.length) {
-        const localScores = scoreMatches(answers, localProfiles, questions);
-        logBrowserScoreDebug(answers, questions, localProfiles, localScores, 'local fallback because the API request failed');
-        setResults(localScores);
-        setNotice('Your results were calculated on this device.');
-      } else {
-        const localScores = scoreMatches(answers, ALL_THINKERS, questions);
-        logBrowserScoreDebug(answers, questions, ALL_THINKERS, localScores, 'built-in local fallback because the API request failed');
-        setResults(localScores);
-        setNotice('Your results were calculated using the built-in thinker profiles.');
+      const response = await axios.post(`${API}/submit`, { answers, statements: questions.map(({ text }) => text) });
+      const { calibrationVersion, scores } = response.data ?? {};
+      if (calibrationVersion !== calibration.version || !Array.isArray(scores)
+        || scores.some((score) => !Number.isFinite(score?.rankingScore) || score.calibrationVersion !== calibrationVersion)) {
+        throw new Error('The API returned an incompatible ranking.');
       }
+      logBrowserScoreDebug(scores, 'API');
+      setResults(scores);
+    } catch (error) {
+      if (error.response?.status === 409 || !isBuiltInAssessment(questions)) {
+        setNotice('This assessment has changed. Reload the page to get the current questions.');
+        return;
+      }
+      const { scores: localScores } = rankAssessment(answers, questions.map(({ text }, index) => ({
+        text,
+        domain: QUESTION_DOMAINS[index],
+      })));
+      logBrowserScoreDebug(localScores, 'browser fallback');
+      setResults(localScores);
+      setNotice('Your results were calculated on this device.');
     } finally {
       setLoading(false);
     }
@@ -503,22 +400,13 @@ function App() {
   const handleReset = () => {
     setResults(null);
     setResultsView('chart');
-    setAnswers(Array(questions.length).fill(3));
+    setAnswers(Array(questions.length).fill(null));
     setCurrentPage(0);
     setNotice('');
     setScreen('home');
   };
 
-  const topMatches = useMemo(() => results ? [...results].sort((a, b) => b.percent - a.percent).slice(0, 3) : [], [results]);
-  const matchEvidence = useMemo(() => {
-    if (!results) return new Map();
-    const recalculated = scoreMatches(answers, thinkers, questions);
-    const byName = new Map(recalculated.map((score) => [profileNameKey(score.name), score]));
-    return new Map(results.flatMap((match) => {
-      const evidence = byName.get(profileNameKey(match.name));
-      return evidence && evidence.percent === match.percent ? [[profileNameKey(match.name), evidence]] : [];
-    }));
-  }, [answers, questions, results, thinkers]);
+  const topMatches = useMemo(() => results?.filter(({ rank, rankingScore }) => rank <= 3 && rankingScore > 50) || [], [results]);
   const descriptions = new Map(thinkers.map((thinker) => [thinker.name, thinker.description]));
   const thinkerDetails = (name) => {
     const normalizedName = name.toLowerCase();
@@ -538,7 +426,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="site-header">
-        <a className="brand" href="#home" onClick={handleReset} aria-label="Socratic Spectrum home"><img className="brand-mark" src={`${process.env.PUBLIC_URL}/socratic-spectrum-mark.svg`} alt="" /> <span>SOCRATIC SPECTRUM</span></a>
+        <a className="brand" href="#home" onClick={handleReset} aria-label="Socratic Spectrum home"><img className="brand-mark" src={`${process.env.PUBLIC_URL}/socratic-wordmark.png`} alt="Socratic Spectrum" /></a>
         <nav className="site-nav" aria-label="Main navigation">
           <button className={`nav-link ${screen === 'home' ? 'active' : ''}`} onClick={() => { setScreen('home'); setResults(null); }}>Home</button>
           <button className={`nav-link ${screen === 'thinkers' ? 'active' : ''}`} onClick={() => { setScreen('thinkers'); setResults(null); }}>Meet the thinkers</button>
@@ -564,7 +452,7 @@ function App() {
       {screen === 'thinkers' && !results && <section className="directory content-width">
         <p className="eyebrow">THE THINKER'S LIBRARY</p>
         <h1>Meet the minds<br /><em>behind the ideas.</em></h1>
-        <p className="directory-intro">Explore {thinkers.length} philosophers and traditions in your results. Each offers a different way to question how we should live, what we can know, and what matters.</p>
+        <p className="directory-intro">Explore {thinkers.length} philosophers and traditions in the directory. Each offers a different way to question how we should live, what we can know, and what matters.</p>
         <div className="thinker-grid">{thinkers.map((thinker, index) => {
           const [tradition, about, prompt] = thinkerDetails(thinker.name);
           const readings = getReadingStarters(thinker);
@@ -588,14 +476,13 @@ function App() {
 
         <div className="method-steps">
           <article className="method-card"><span>01</span><h2>You answer 30 statements</h2><p>For each one, choose from 1 (strongly disagree) to 5 (strongly agree). Your answers describe what you think today; they are not a test you can pass or fail.</p></article>
-          <article className="method-card"><span>02</span><h2>We compare only useful questions</h2><p>Each thinker has an estimated answer for questions connected to their ideas. For example, question 22 compares outcome-focused ethics with duty-and-rule ethics. If we do not have a clear enough position for a thinker, that question is skipped for them. A blank or uncertain view is not treated as “neutral.”</p></article>
+          <article className="method-card"><span>02</span><h2>We compare only useful questions</h2><p>We use estimated positions tied to specific passages. For example, Kant and Mill give us opposing readings on whether consequences matter more than rules. Some thinkers are still represented only in the directory while their positions await calibration.</p></article>
           <article className="method-card"><span>03</span><h2>Nearby answers earn more</h2><p>The closer your answer is to a thinker's profile value, the more that question contributes. The same answer earns 100%; each step apart earns 75%, 50%, 25%, then 0% at the opposite ends.</p></article>
-          <article className="method-card"><span>04</span><h2>Each supported answer counts once</h2><p>We average the differences across every question with a clear profile position. We do not drop a thinker just because one topic has fewer mapped questions. The result shows how many answers were used so you can judge the coverage.</p></article>
+          <article className="method-card"><span>04</span><h2>More evidence gives a match more weight</h2><p>A thinker needs at least two usable comparisons. Important questions and stronger textual evidence contribute more. Affinity starts at 50 and moves up or down as evidence adds up. Each thinker is scored against the same total question weight for your answers.</p></article>
         </div>
 
-        <div className="method-example"><p className="card-eyebrow">A QUICK EXAMPLE</p><h2>How the final score is made</h2><p>If four supported answers differ from a thinker's profile by 0, 1, 2, and 3 points, we average those differences across the full 1–5 scale.</p><div className="method-equation"><span>1 − (0 + 1 + 2 + 3) ÷ (4 × 4)</span><b>= 63% similarity</b></div><p className="method-small">The result also shows how many of your 30 answers were compared and which areas they cover.</p></div>
-
-        <div className="method-note"><h2>What the score means—and what it doesn’t</h2><p>A higher score means your answers are closer to that profile on the questions we compared. It does not mean you are that philosopher, that they would agree with everything you believe, or that the score is a scientific measurement. Historical thinkers never filled in this quiz; their profile values are careful interpretations of their work.</p><p>Some entries describe a whole tradition with many different schools. For example, Islamic philosophy stays in the library, but is not scored as if it were one person with one shared opinion.</p></div>
+        <div className="method-example"><h2>How coverage affects affinity</h2><p>Suppose you answer eight questions of equal weight. A thinker with two exact matches and full evidence weight gets 100% agreement and about 58% affinity. Four exact matches give the same agreement and about 67% affinity.</p></div>
+        <div className="method-note"><h2>How to read the result</h2><p>Affinity reflects how much supported agreement your answers show. Evidence confidence describes how broad and consistent the comparisons are. The result includes a one-answer sensitivity range and links to passages so you can judge our interpretations for yourself.</p></div>
 
         <div className="method-actions"><button className="secondary-button" onClick={() => setScreen('thinkers')}>Meet the thinkers</button><button className="primary-button" onClick={() => { setCurrentPage(0); setScreen('quiz'); }}>Take the reflection <span>↗</span></button></div>
       </section>}
@@ -606,7 +493,7 @@ function App() {
         <div className="progress-track"><span style={{ width: `${((currentPage + 1) / pageCount) * 100}%` }} /></div>
         <div className="question-list">{currentQuestions.map((question, offset) => {
           const index = startIndex + offset;
-          const value = answers[index] ?? 3;
+          const value = answers[index];
           const explanationId = `question-help-${index}`;
           const isExplanationOpen = openExplanation === index;
           return <article className="question-card" key={question._id || index}>
@@ -614,7 +501,7 @@ function App() {
             <div className="question-content"><div className="question-title-row"><h2>{question.text}</h2><button className="question-help-toggle" type="button" aria-label={`${isExplanationOpen ? 'Hide' : 'Show'} simple explanation for question ${index + 1}`} aria-expanded={isExplanationOpen} aria-controls={explanationId} onClick={() => setOpenExplanation(isExplanationOpen ? null : index)}>i</button></div>
               {isExplanationOpen && <p className="question-help" id={explanationId} role="note">{QUESTION_EXPLANATIONS[question.text] || 'In simple terms, this asks whether you agree with the idea in this statement. Choose the answer that comes closest to what you think.'}</p>}
               <div className="scale-options" role="group" aria-label={`Your answer to: ${question.text}`}>{SCALE_LABELS.map((label, optionIndex) => { const option = optionIndex + 1; return <button key={option} className={`scale-option ${value === option ? 'selected' : ''}`} aria-label={`${option}: ${label}`} aria-pressed={value === option} onClick={() => handleChange(index, option)}><strong>{option}</strong><small>{label}</small></button>; })}</div>
-              <p className="answer-caption">Choose how much you agree with this statement.</p>
+              <button type="button" className="text-button" aria-pressed={value === null} onClick={() => handleChange(index, null)}>Unsure / skip</button>
             </div>
           </article>;
         })}</div>
@@ -622,17 +509,18 @@ function App() {
         {notice && <p className="notice" role="status">{notice}</p>}
       </section>}
 
-      {results && <section className="results content-width">
-        <p className="eyebrow">YOUR PHILOSOPHICAL SELF-PORTRAIT</p><h1>Your ideas have <em>company.</em></h1><p className="hero-copy">These traditions share some of your instincts. Think of them as conversation starters, not labels.</p>
+      {results?.length === 0 && <section className="results content-width"><h1>More answers needed</h1><p>Choose agree or disagree on more statements to give us enough evidence for a match. Neutral and skipped answers are left out of the ranking.</p><button className="primary-button" onClick={() => { setResults(null); setCurrentPage(0); }}>Review my answers</button></section>}
+      {results?.length > 0 && <section className="results content-width">
+        <p className="eyebrow">YOUR PHILOSOPHICAL SELF-PORTRAIT</p><h1>Your ideas have <em>company.</em></h1><p className="hero-copy">Explore where your answers align with the thinkers and where your views differ.</p>
         <p className="match-method-note">We compare your answers with ideas associated with each thinker. Treat these matches as starting points for exploring their work, not labels or final judgments.</p>
                 <div className="results-view-controls" role="group" aria-label="Choose how to view your results"><span>VIEW AS</span><button type="button" className={resultsView === 'chart' ? 'view-choice active' : 'view-choice'} aria-pressed={resultsView === 'chart'} onClick={() => setResultsView('chart')}>Graph</button><button type="button" className={resultsView === 'table' ? 'view-choice active' : 'view-choice'} aria-pressed={resultsView === 'table'} onClick={() => setResultsView('table')}>Table</button></div>
-        <div className="results-grid"><div className="chart-card"><p className="card-eyebrow">{resultsView === 'chart' ? 'THE WIDER SPECTRUM' : 'ALL PHILOSOPHER MATCHES'}</p>{resultsView === 'chart' ? <div className="chart-wrap"><Radar data={{ labels: results.map((item) => item.name), datasets: [{ label: 'Similarity', data: results.map((item) => item.percent), backgroundColor: chartColors.fill, borderColor: chartColors.line, pointBackgroundColor: chartColors.line, borderWidth: 2 }] }} options={{ responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: chartColors.grid }, angleLines: { color: chartColors.grid }, pointLabels: { color: chartColors.labels, font: { size: 11 } } } }, plugins: { legend: { display: false } } }} /></div> : <div className="ranking-table-wrap"><table className="ranking-table"><thead><tr><th scope="col">#</th><th scope="col">Thinker</th><th scope="col">Affinity</th><th scope="col" className="ranking-bar-heading"><span className="visually-hidden">Match level</span></th></tr></thead><tbody>{[...results].sort((a, b) => b.percent - a.percent).map((item, index) => <tr key={item.name}><td>{String(index + 1).padStart(2, '0')}</td><th scope="row">{item.name}</th><td><strong>{item.percent}%</strong></td><td><div className="ranking-track" aria-label={`${item.percent}% affinity`}><span style={{ width: `${item.percent}%` }} /></div></td></tr>)}</tbody></table></div>}</div>
-          <div className="matches"><p className="card-eyebrow">CLOSEST CURRENTS</p>{topMatches.map((match, index) => { const readings = getReadingStarters(thinkers.find((thinker) => thinker.name === match.name) || { name: match.name }); const evidence = matchEvidence.get(profileNameKey(match.name)); const orderedEvidence = evidence ? [...evidence.questionBreakdown].sort((a, b) => a.difference - b.difference || a.question - b.question) : []; const closest = orderedEvidence.slice(0, 2); const contrast = [...orderedEvidence].sort((a, b) => b.difference - a.difference || a.question - b.question).find((item) => item.difference >= 2); return <article className="match-card" key={match.name}><span className="match-rank">0{index + 1}</span><div className="match-info"><div className="match-title"><h2>{match.name}</h2><span>{match.percent}% affinity</span></div><div className="match-track"><span style={{ width: `${match.percent}%` }} /></div><p>{descriptions.get(match.name) || 'A perspective worth exploring.'}</p><details className="match-why"><summary>Why this match?</summary><div className="match-why-content"><p className="match-why-intro">{evidence ? (closest.some((item) => item.difference <= 1) ? `You seem to share these instincts with ${match.name}:` : `These are the closest points of connection between your answers and ${match.name}:`) : `Your answer patterns are similar to the perspective we associate with ${match.name}.`}</p>{closest.map((item) => <div className="match-why-item" key={item.question}><strong>{item.statement}</strong><span>You {answerInWords(item.userAnswer)}. This sits close to the perspective associated with {match.name}.</span></div>)}{contrast && <><p className="match-why-label">A PLACE YOU MAY SEE THINGS DIFFERENTLY</p><div className="match-why-item"><strong>{contrast.statement}</strong><span>You {answerInWords(contrast.userAnswer)}. This is one point where your view differs from our reading of {match.name}’s work.</span></div></>}<p className="match-why-footnote">This is an interpretation of the thinker’s work, not an answer they personally gave to the quiz.</p></div></details><a className="match-feedback-link" href={feedbackUrl(match.name)} target="_blank" rel="noreferrer">Flag a possible misinterpretation ↗</a>{readings.length > 0 && <div className="match-reading"><span>READ NEXT</span>{readings.map((work) => <div key={work.title}><strong>{work.title}</strong><small>{work.note}</small><a href={`https://books.google.com/books?q=${encodeURIComponent(`${work.title} ${match.name}`)}`} target="_blank" rel="noreferrer">Find a copy ↗</a></div>)}</div>}</div></article>; })}</div>
+        <div className="results-grid"><div className="chart-card"><p className="card-eyebrow">{resultsView === 'chart' ? 'THE WIDER SPECTRUM' : 'ALL PHILOSOPHER MATCHES'}</p>{resultsView === 'chart' ? <div className="chart-wrap"><Radar data={{ labels: results.map((item) => item.name), datasets: [{ label: 'Affinity', data: results.map((item) => item.percent), backgroundColor: chartColors.fill, borderColor: chartColors.line, pointBackgroundColor: chartColors.line, borderWidth: 2 }] }} options={{ responsive: true, maintainAspectRatio: false, scales: { r: { min: 0, max: 100, ticks: { display: false }, grid: { color: chartColors.grid }, angleLines: { color: chartColors.grid }, pointLabels: { color: chartColors.labels, font: { size: 11 } } } }, plugins: { legend: { display: false } } }} /></div> : <div className="ranking-table-wrap"><table className="ranking-table"><thead><tr><th scope="col">#</th><th scope="col">Thinker</th><th scope="col">Affinity</th><th scope="col">Answers compared</th><th scope="col" className="ranking-bar-heading"><span className="visually-hidden">Match level</span></th></tr></thead><tbody>{results.map((item) => <tr key={item.name}><td>{String(item.rank).padStart(2, '0')}</td><th scope="row">{item.name}</th><td><strong>{item.percent}%</strong></td><td>{item.supportedQuestionCount}</td><td><div className="ranking-track" aria-label={`${item.percent}% affinity`}><span style={{ width: `${item.percent}%` }} /></div></td></tr>)}</tbody></table></div>}</div>
+          <div className="matches"><p className="card-eyebrow">CLOSEST CURRENTS</p>{topMatches.length === 0 && <p>Your answers did not show a positive overall affinity with the profiles we could compare.</p>}{topMatches.map((match) => { const readings = getReadingStarters(thinkers.find((thinker) => thinker.name === match.name) || { name: match.name }); const orderedEvidence = [...match.questionBreakdown].sort((a, b) => a.difference - b.difference || a.question - b.question); const closest = orderedEvidence.filter((item) => item.difference <= 1).slice(0, 2); const contrast = [...orderedEvidence].sort((a, b) => b.difference - a.difference || a.question - b.question).find((item) => item.difference >= 2); return <article className="match-card" key={match.name}><span className="match-rank">{String(match.rank).padStart(2, '0')}</span><div className="match-info"><div className="match-title"><h2>{match.name}</h2><span>{match.percent}% affinity</span></div><div className="match-track"><span style={{ width: `${match.percent}%` }} /></div><p>{Math.round(match.agreementPercent)}% weighted agreement across {match.supportedQuestionCount} answers in {match.domainCount} {match.domainCount === 1 ? 'area' : 'areas'}.</p><p>Evidence confidence is {match.confidence}. Removing any one answer gives {Math.round(match.sensitivityRange[0])}–{Math.round(match.sensitivityRange[1])}% affinity.</p><p>{descriptions.get(match.name) || 'A perspective worth exploring.'}</p><details className="match-why"><summary>Why this match?</summary><div className="match-why-content"><p className="match-why-intro">{closest.length ? `Here are the closest points of agreement with ${match.name}.` : `Review the comparisons behind this match.`}</p>{closest.map((item) => <div className="match-why-item" key={item.question}><strong>{item.statement}</strong><span>You {answerInWords(item.userAnswer)}. This sits close to the perspective associated with {match.name}.</span><PositionEvidence evidence={item.evidence} /></div>)}{contrast && <><p className="match-why-label">A PLACE YOU MAY SEE THINGS DIFFERENTLY</p><div className="match-why-item"><strong>{contrast.statement}</strong><span>You {answerInWords(contrast.userAnswer)}. This is one point where your view differs from our reading of {match.name}’s work.</span><PositionEvidence evidence={contrast.evidence} /></div></>}<p className="match-why-footnote">This is an interpretation of the thinker’s work, not an answer they personally gave to the quiz.</p></div></details><a className="match-feedback-link" href={feedbackUrl(match.name)} target="_blank" rel="noreferrer">Flag a possible misinterpretation ↗</a>{readings.length > 0 && <div className="match-reading"><span>READ NEXT</span>{readings.map((work) => <div key={work.title}><strong>{work.title}</strong><small>{work.note}</small><a href={`https://books.google.com/books?q=${encodeURIComponent(`${work.title} ${match.name}`)}`} target="_blank" rel="noreferrer">Find a copy ↗</a></div>)}</div>}</div></article>; })}</div>
         </div>
         <div className="results-footer"><p>People are more than a score. Let this be a starting point for your own questions.</p><button className="secondary-button" onClick={handleReset}>← Start again</button></div>{notice && <p className="notice" role="status">{notice}</p>}
       </section>}
 
-      <footer className="site-footer"><span className="footer-brand"><img src={`${process.env.PUBLIC_URL}/socratic-spectrum-mark.svg`} alt="" /> SOCRATIC SPECTRUM</span><button className="footer-method-link" onClick={() => { setScreen('method'); setResults(null); }}>How matching works</button><a className="footer-feedback-link" href={FEEDBACK_URL} target="_blank" rel="noreferrer">Report a mismatch or interpretation issue ↗</a><span>Curiosity before certainty.</span></footer>
+      <footer className="site-footer"><span className="footer-brand"><img src={`${process.env.PUBLIC_URL}/socratic-icon-192.png`} alt="" /> SOCRATIC SPECTRUM</span><button className="footer-method-link" onClick={() => { setScreen('method'); setResults(null); }}>How matching works</button><a className="footer-feedback-link" href={FEEDBACK_URL} target="_blank" rel="noreferrer">Report a mismatch or interpretation issue ↗</a><span>Curiosity before certainty.</span></footer>
     </main>
   );
 }
